@@ -22,6 +22,8 @@ import java.util.concurrent.Executors
  */
 object ForkUpdateChecker {
 
+    private const val PROXY_ORIGIN = "https://gh.19890704.xyz"
+
     private val executor = Executors.newSingleThreadExecutor()
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -61,7 +63,14 @@ object ForkUpdateChecker {
     )
 
     private fun fetchLatest(): Release? {
-        val url = URL("https://github.com/${BuildConfig.UPDATE_REPO}/releases/latest/download/update.json")
+        val proxyUrl = "$PROXY_ORIGIN/github/${BuildConfig.UPDATE_REPO}/releases/latest/download/update.json"
+        val directUrl = "https://github.com/${BuildConfig.UPDATE_REPO}/releases/latest/download/update.json"
+        return runCatching { fetchFrom(proxyUrl, useProxy = true) }.getOrNull()
+            ?: fetchFrom(directUrl, useProxy = false)
+    }
+
+    private fun fetchFrom(urlStr: String, useProxy: Boolean): Release? {
+        val url = URL(urlStr)
         val conn = url.openConnection() as HttpURLConnection
         conn.connectTimeout = 15000
         conn.readTimeout = 15000
@@ -74,10 +83,15 @@ object ForkUpdateChecker {
             val tag = obj.getString("tag_name") ?: return null
             val code = obj.getLongValue("version_code")
             if (code <= 0) return null
-            val apk = obj.getJSONArray("assets")
+            val rawApk = obj.getJSONArray("assets")
                 ?.mapNotNull { it as? com.alibaba.fastjson2.JSONObject }
                 ?.firstOrNull { it.getString("name")?.endsWith(".apk") == true }
                 ?.getString("browser_download_url")
+            val apk = if (useProxy && rawApk != null && rawApk.startsWith("https://github.com/")) {
+                "$PROXY_ORIGIN/github/${rawApk.removePrefix("https://github.com/")}"
+            } else {
+                rawApk
+            }
             return Release(
                 tag = tag,
                 versionCode = code,

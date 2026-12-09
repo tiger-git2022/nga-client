@@ -27,6 +27,8 @@ import kotlin.concurrent.thread
  */
 object ForkUpdateDownloader {
 
+    private const val PROXY_GITHUB_PREFIX = "https://gh.19890704.xyz/github/"
+
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
@@ -78,7 +80,16 @@ object ForkUpdateDownloader {
             .show()
 
         thread(name = "fork-update-download") {
-            val result = runCatching { fetch(url, part, task) { done, total -> post(progress, text, done, total) } }
+            val result = runCatching {
+                try {
+                    fetch(url, part, task) { done, total -> post(progress, text, done, total) }
+                } catch (e: Exception) {
+                    if (task.cancelled || !url.startsWith(PROXY_GITHUB_PREFIX)) throw e
+                    part.delete()
+                    val directUrl = "https://github.com/" + url.removePrefix(PROXY_GITHUB_PREFIX)
+                    fetch(directUrl, part, task) { done, total -> post(progress, text, done, total) }
+                }
+            }
             mainHandler.post {
                 running = null
                 if (dialog.isShowing && !activity.isDestroyed) runCatching { dialog.dismiss() }
